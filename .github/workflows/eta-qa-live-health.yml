@@ -23,6 +23,12 @@ jobs:
           node-version: '22'
       - name: Verificar código do canário
         run: node --check scripts/probe-eta-qa-deployment.mjs
+      - name: Testar Worker e CORS exato do novo canal
+        run: node --test tests/test_gtfs_realtime_worker.cjs
+      - name: Diagnosticar Worker instalado com origem anterior (somente leitura)
+        env:
+          ETA_QA_ORIGIN: https://hubufmg--homologacao-exbdd4qe.web.app
+        run: node scripts/probe-eta-qa-deployment.mjs || true
       - name: Consultar Worker Cloudflare ETA-QA sem deploy
         id: probe
         run: node scripts/probe-eta-qa-deployment.mjs
