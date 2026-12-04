@@ -1,4 +1,5 @@
 name: Externo BH V1 - pacote municipal para Hub (sem deploy)
+# 2026-12-04: regenerar pacote expirado para candidata Hub; mesmos gates e sem deploy.
 
 on:
   push:
