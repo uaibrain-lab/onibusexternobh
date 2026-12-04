@@ -19,7 +19,7 @@ if ($LASTEXITCODE -ne 0) {
     throw 'Worker QA não publicado. Se necessário, execute npx wrangler@4 login.'
 }
 $base='https://externo-bh-gps-eta-qa.hubufmg.workers.dev'
-$origin='https://hubufmg--homologacao-exbdd4qe.web.app'
+$origin='https://hubufmg--homologacao-qzgshu1b.web.app'
 $headers=@{Origin=$origin;Accept='application/json'}
 Write-Host "Worker QA publicado: $base"
 Write-Host 'Conferindo CORS, endpoints novos e disponibilidade do feed...'
