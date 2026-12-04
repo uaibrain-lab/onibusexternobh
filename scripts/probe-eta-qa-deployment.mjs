@@ -6,7 +6,10 @@
 import {writeFile} from 'node:fs/promises';
 
 const BASE='https://externo-bh-gps-eta-qa.hubufmg.workers.dev';
-const ORIGIN='https://hubufmg--homologacao-exbdd4qe.web.app';
+const CURRENT_ORIGIN='https://hubufmg--homologacao-qzgshu1b.web.app';
+const LEGACY_ORIGIN='https://hubufmg--homologacao-exbdd4qe.web.app';
+const ORIGIN=process.env.ETA_QA_ORIGIN||CURRENT_ORIGIN;
+if(![CURRENT_ORIGIN,LEGACY_ORIGIN].includes(ORIGIN))throw Error('INVALID_QA_ORIGIN');
 const checks=[
   {name:'capabilities',path:'/api/gps/capabilities'},
   {name:'tripUpdates',path:'/api/arrivals?stop=14791950&routes=8551',
@@ -22,7 +25,19 @@ async function run({name,path,source,maxAgeSeconds}){
       redirect:'manual',signal:AbortSignal.timeout(10000)
     });
     out.status=response.status;
-    if(response.status!==200)throw Error('NON_200');
+    if(response.status!==200){
+      const type=response.headers.get('Content-Type')||'';
+      out.responseType=type.includes('application/json')?'JSON':'NON_JSON';
+      if(out.responseType==='JSON'){
+        try{
+          const data=await response.json();
+          for(const key of ['error','reason']){
+            if(typeof data[key]==='string'&&/^[A-Z0-9_]{1,80}$/.test(data[key]))out[key]=data[key];
+          }
+        }catch{/* no raw response in logs */}
+      }
+      throw Error('NON_200');
+    }
     out.reachable=true;
     if(response.headers.get('Access-Control-Allow-Origin')!==ORIGIN)
       throw Error('CORS_MISMATCH');
@@ -63,10 +78,11 @@ async function run({name,path,source,maxAgeSeconds}){
   return out;
 }
 const results=await Promise.all(checks.map(run));
-const summary={checkedAt:new Date().toISOString(),target:'eta-qa-only',
+const summary={checkedAt:new Date().toISOString(),target:'eta-qa-only',origin:ORIGIN,
   status:results.every(r=>r.valid)?'READY':'NOT_READY',checks:results};
 await writeFile('eta-qa-live-health.json',JSON.stringify(summary,null,2)+'\n');
 for(const item of results)
   console.log(item.name+': '+(item.valid?'OK':item.reason)+(item.status?' HTTP_'+item.status:''));
 console.log('ETA_QA_LIVE_HEALTH='+summary.status);
+console.log(JSON.stringify(summary));
 if(summary.status!=='READY')process.exitCode=1;
