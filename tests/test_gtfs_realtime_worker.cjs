@@ -54,7 +54,7 @@ test('homologation Pages origin permitted by CORS without wildcard or GPS call',
 
 test('Firebase homologacao exact Origin is permitted, other preview URLs stay blocked',async()=>{
   const {handleGpsRequest}=await worker;
-  const allowed='https://hubufmg--homologacao-exbdd4qe.web.app';
+  const allowed='https://hubufmg--homologacao-qzgshu1b.web.app';
   const target='https://externo-bh-gps-free.hubufmg.workers.dev/api/gps/capabilities';
   let upstream=0;
   for(const method of ['GET','OPTIONS']){
