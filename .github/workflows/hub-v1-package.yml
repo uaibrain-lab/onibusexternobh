@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: hub-v1-municipal-branch
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -160,6 +160,55 @@ jobs:
           curl -fsS http://127.0.0.1:8765/externo/catalog/metro.json >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/externo/catalog/scan/index.json)" = "404"
           echo HUB_V1_HTTP_OK
+      - name: Publicar snapshot municipal imutável no GitHub (somente dados)
+        if: github.ref_name == 'feat/eta-tripupdates-sumob-20261122'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_AUTHOR_NAME='github-actions[bot]' GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          snapshot="$(mktemp -d)"
+          trap 'rm -rf "$snapshot"' EXIT
+          mkdir -p "$snapshot/catalog"
+          src=dist/externo/catalog
+          for file in manifest.json routes.json stops.json patterns.json shapes.json metro.json; do
+            test -s "$src/$file"
+            cp "$src/$file" "$snapshot/catalog/"
+          done
+          cp -a "$src/arrivals" "$src/rt-trips" "$snapshot/catalog/"
+          cp dist/externo/hub-v1-qa.json "$snapshot/catalog/qa.json"
+          python - "$snapshot/catalog" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          m=json.loads((p/'manifest.json').read_text())
+          qa=json.loads((p/'qa.json').read_text())
+          assert qa['status']=='passed' and qa['gtfsVersion']==m['gtfsVersion']
+          assert qa['liveTripJoinValidated'] and qa['gpsProbePassed']
+          for name in ('arrivals','rt-trips'):
+              i=json.loads((p/name/'index.json').read_text())
+              assert i['version']==m['gtfsVersion'] and i['buckets']==256
+              assert i['validThrough']==m['feedEndDate']
+              for n in range(256):
+                  f=p/name/f'{n:02x}.json.gz'
+                  assert f.is_file() and 0<f.stat().st_size<95*1024*1024
+          assert sum(f.stat().st_size for f in p.rglob('*') if f.is_file())<350*1024*1024
+          PY
+          version="$(jq -r .gtfsVersion "$snapshot/catalog/manifest.json")"
+          [[ "$version" =~ ^[0-9]{8,20}$ ]]
+          export GIT_INDEX_FILE="$snapshot/.snapshot-index"
+          git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$snapshot" -C "$snapshot" add -f -- catalog
+          tree="$(git write-tree)"
+          commit="$(printf 'data: validated municipal catalog %s (run %s)\n' "$version" "$GITHUB_RUN_ID" | git commit-tree "$tree")"
+          unset GIT_INDEX_FILE
+          branch="refs/heads/catalog/hub-gtfs-${version}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # Never overwrite a previous snapshot or publish executable files.
+          git push origin "$commit:$branch"
+          test "$(git ls-remote origin "$branch" | cut -f1)" = "$commit"
+          jq -n --arg commit "$commit" --arg version "$version" '{commit:$commit,version:$version}' > dist/externo/municipal-catalog-pointer.json
+          echo "CATALOG_SNAPSHOT_COMMIT=$commit"
+          cat dist/externo/municipal-catalog-pointer.json >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publicar apenas artefato de homologação (não faz deploy)
         uses: actions/upload-artifact@v4
         with:
